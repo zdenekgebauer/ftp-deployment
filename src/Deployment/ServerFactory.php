@@ -61,6 +61,15 @@ class ServerFactory
 				$config['hostkey'] ?? null,
 			),
 			'file' => new FileServer($config['remote']),
+			'ftps' => match (true) {
+				extension_loaded('curl') && ($config['curl'] ?? true) => new CurlServer(
+					Helpers::buildUrl($urlParts),
+					(bool) $config['passivemode'],
+					!empty($config['verifycertificate']),
+				),
+				!empty($config['verifycertificate']) => throw new \Exception("Option 'verifyCertificate' requires the cURL extension."),
+				default => new FtpServer(Helpers::buildUrl($urlParts), (bool) $config['passivemode']),
+			},
 			default => new FtpServer(Helpers::buildUrl($urlParts), (bool) $config['passivemode']),
 		};
 		$server->filePermissions = empty($config['filepermissions'])

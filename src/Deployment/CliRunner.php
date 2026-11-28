@@ -22,6 +22,8 @@ class CliRunner
 	public array $defaults = [
 		'local' => '',
 		'passivemode' => true,
+		'curl' => true,
+		'verifycertificate' => false,
 		'include' => '',
 		'ignore' => '',
 		'allowdelete' => true,
