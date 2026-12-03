@@ -29,11 +29,7 @@ do projektů, které ho používají (pustejov, eshopvotim, Butiko).
 | testovací FTP/SFTP servery v Dockeru | `tests/servers/` | jen ve forku |
 | build pharu přes [Box](https://github.com/box-project/box) (`box` a `composer` v PATH): `./build-phar.sh [out.phar]` | `box.json`, `build-phar.sh`, `.gitignore` | upstream build skript nemá (`AGENTS.md` odkazuje na neexistující `create-phar/`) |
 | release s pharem: tag `v*` → testy, `build-phar.sh`, GitHub Release s `deployment.phar`; ruční spuštění jen uloží phar jako artefakt | `.github/workflows/release.yml` | jen ve forku |
-| `finally[]` joby: běží na konci každého deploye (i neúspěšného nebo bez synchronizace), chyba jednoho nezastaví ostatní ani nepřebije chybu deploye; přeskočí se, když deploy odmítne zámek `.running` (`LockedException`); bez připojení k serveru se přeskočí jen `remote:`, `upload:` a `download:` | `src/Deployment/Deployer.php`, `src/Deployment/LockedException.php`, `src/Deployment/CliRunner.php`, `tests/Deployer.finally.phpt`, `readme.md`, `deployment.sample.ini`, `docs/internals.md` | PR [#188](https://github.com/dg/ftp-deployment/pull/188) (větev `finally-jobs`) |
 | volba `followRedirects` (výchozí `true`) pro `http(s)://` joby; při `false` je přesměrování chybou | `src/Deployment/Helpers.php`, `src/Deployment/JobRunner.php`, `src/Deployment/Deployer.php`, `src/Deployment/CliRunner.php`, `readme.md`, `deployment.sample.ini` | trvalá odchylka: PR [#187](https://github.com/dg/ftp-deployment/pull/187) upstream zavřel, místo volby doporučuje `local: curl --fail --max-redirs 0 …`; ve forku ponecháno |
-| `CurlServer::connect()` posílá `CWD` a `PWD` v jednom requestu; dřív `getDir()` vracel adresář po přihlášení a celý `ftps://` deploy šel do kořene FTP účtu místo cesty z `remote` (libcurl 8.5.0 ve WSL/Ubuntu 24.04 FTPS spojení nikdy znovu nepoužije, stejně tak po výpadku spojení) | `src/Deployment/CurlServer.php` | PR [#193](https://github.com/dg/ftp-deployment/pull/193) (větev `curl-ftps-dir`) |
-| `sftp://` a `phpsec://`: `mkdir` a `chmod` se při odmítnutí SFTP serverem zkusí přes shell; cesty quotuje pro POSIX (`Helpers::escapeShellArg()`), ne pro lokální OS jako `escapeshellarg()`, který na Windows zahodí `%` a `!` | `src/Deployment/BaseServer.php`, `src/Deployment/SshServer.php`, `src/Deployment/PhpsecServer.php`, `src/Deployment/Helpers.php`, `tests/Helpers.escapeShellArg.phpt`, `tests/servers/` (`*-restricted.ini`, `shell-fallback.php`) | PR [#186](https://github.com/dg/ftp-deployment/pull/186) (větev `sftp-shell-fallback`) |
-| deploy beze změn nezávisí na pořadí souborů: `Deployer` porovnával lokální a vzdálené cesty přes `!==` (včetně pořadí), takže při jiném pořadí z `readdir()` znovu nahrál `.htdeployment` místo „Already synchronized“; v CI padal `Deployer.noChanges.phpt` (i v upstreamu od `90cfca4`), test teď zkouší obě pořadí | `src/Deployment/Deployer.php`, `tests/Deployer.noChanges.phpt` | PR [#194](https://github.com/dg/ftp-deployment/pull/194) (větev `deploy-file-order`) |
 | komentář u `FtpServer::disconnect()`, proč se spojení zavírá explicitně (upstream ho při převzetí #189 vypustil) | `src/Deployment/FtpServer.php` | jen ve forku |
 
 ## Převzato upstreamem
@@ -52,3 +48,10 @@ Ve 3.8-dev přidal `CurlServer` (`da667ed`, `90cfca4`): `ftps://` jde přes cURL
 `curl = no` vrací `FtpServer`, `verifyCertificate` ověří certifikát. `ftps-drop.sh` teď testuje `CurlServer`,
 `ftps-reset.php` a `rename-retry.php` dál přímo `FtpServer`. S libcurl 8.5 (bez reuse FTPS spojení) stojí každá
 operace celé TLS přihlášení: 200 souborů na lokální vsftpd 25 s přes cURL proti 6 s s `curl = no`.
+
+Ve v3.9.0 převzal všechny zbývající PR forku (testy beze změny, upstream jen zkrátil komentáře):
+`finally[]` joby (PR #188 → `e29d174`), fallback `mkdir`/`chmod` přes shell u `sftp://` a `phpsec://`
+(PR #186 → `5ddf58b`), `CurlServer::connect()` s `CWD` a `PWD` v jednom requestu (PR #193 → `773d827`),
+deploy beze změn nezávislý na pořadí souborů (PR #194 → `daab7ad`). Navíc přinesl `purge()` odolný proti souborům
+smazaným mezi výpisem a mazáním (#195), volbu `requireCompressMark` (#191) a `Runner` z nette/command-line 2.0.1
+(`--help`, `--version`, bez argumentů nápověda s kódem 0, chybná příkazová řádka kód 2).
