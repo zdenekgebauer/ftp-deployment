@@ -8,7 +8,7 @@
 
 namespace Deployment;
 
-use Nette\CommandLine\{Attributes as Cli, ColorDepth, Command, Console, HelpRenderer, Normalizers, Parser, UsageException};
+use Nette\CommandLine\{Attributes as Cli, ColorDepth, Command, Console, Normalizers, Runner};
 
 
 /**
@@ -16,7 +16,7 @@ use Nette\CommandLine\{Attributes as Cli, ColorDepth, Command, Console, HelpRend
  */
 class CliRunner
 {
-	public const Version = '3.8.1';
+	public const Version = '3.9.0';
 
 	/** @var array<string, string|bool> */
 	public array $defaults = [
@@ -34,6 +34,7 @@ class CliRunner
 		'after' => '',
 		'finally' => '',
 		'preprocess' => false,
+		'requirecompressmark' => true,
 	];
 
 	/** @var string[] */
@@ -64,18 +65,21 @@ class CliRunner
 		$this->interruptHandler = new InterruptHandler($this->console);
 		$this->setupPhp();
 
-		try {
-			return (new Parser)->parse(Command::from($this->deploy(...)))->run();
-		} catch (UsageException $e) {
-			(new HelpRenderer)->renderError($e);
-			return 1;
-		}
+		$runner = new Runner(
+			Command::from($this->deploy(...)),
+			title: 'FTP deployment',
+			version: 'v' . self::Version,
+			helpWhenEmpty: true,
+			out: $this->console,
+		);
+		return $runner->run();
 	}
 
 
-	#[Cli\Command('FTP deployment v' . self::Version, usage: 'deployment <config_file> [-t | --test]')]
+	#[Cli\Command(usage: 'deployment <config_file> [-t | --test]')]
 	private function deploy(
-		Command $program,
+		#[Cli\Argument(normalizer: [Normalizers::class, 'realPath'], hidden: true, name: 'config')]
+		string $configFile,
 		#[Cli\Flag('Run in test-mode.', alias: '-t')]
 		?bool $test = null,
 		#[Cli\Option('Only deploys the named section.', valueName: 'name')]
@@ -86,15 +90,8 @@ class CliRunner
 		?bool $noProgress = null,
 		#[Cli\Flag('Deploy even if a leftover .running lock file is present.')]
 		?bool $force = null,
-		#[Cli\Argument(normalizer: [Normalizers::class, 'realPath'], hidden: true, name: 'config')]
-		?string $configFile = null,
 	): int
 	{
-		if ($configFile === null) {
-			(new HelpRenderer($this->console))->render($program);
-			return 1;
-		}
-
 		$this->mode = $generate ? 'generate' : ($test ? 'test' : null);
 		$this->force = (bool) $force;
 		$this->configFile = $configFile;
@@ -188,6 +185,7 @@ class CliRunner
 				? ['*.js', '*.css']
 				: self::toArray($config['preprocess']);
 			$preprocessor = new Preprocessor($this->logger);
+			$preprocessor->requireCompressMark = (bool) $config['requirecompressmark'];
 			$deployment->addFilter('js', $preprocessor->expandApacheImports(...));
 			$deployment->addFilter('js', $preprocessor->compressJs(...), cached: true);
 			$deployment->addFilter('css', $preprocessor->expandApacheImports(...));

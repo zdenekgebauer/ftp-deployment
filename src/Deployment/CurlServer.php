@@ -65,7 +65,7 @@ class CurlServer extends BaseServer
 	public function connect(): void
 	{
 		$this->connection = curl_init();
-		// in one request, the next one may get a new connection in the login directory (libcurl 8.5 never reuses FTPS ones)
+		// in one request, the next one may get a new connection in the login directory
 		$commands = isset($this->url['path']) ? ['CWD ' . $this->url['path'], 'PWD'] : ['PWD'];
 		$this->command(...$commands);
 		if (!preg_match('#^257 "((?:[^"]|"")*)"#', $this->findReply('257') ?? '', $m)) {
@@ -240,7 +240,7 @@ class CurlServer extends BaseServer
 				$dirs[] = $tmp = "$path/.delete" . uniqid() . count($dirs);
 				$this->command("RNFR $entry", "RNTO $tmp");
 			} else {
-				$this->command("DELE $entry");
+				$this->removeFile($entry);
 			}
 
 			if ($progress) {
