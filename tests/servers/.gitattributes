@@ -1,0 +1,2 @@
+# vsftpd refuses CRLF config values ("bad bool value"), which core.autocrlf=true would produce on checkout
+*.conf eol=lf

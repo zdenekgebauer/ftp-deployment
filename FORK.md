@@ -5,7 +5,7 @@ Fork [dg/ftp-deployment](https://github.com/dg/ftp-deployment). Dokumentace upst
 ## Větve
 
 - `master` = `upstream/master` + vlastní úpravy níže; z něj se builduje phar
-- PR větve vždy od `upstream/master`, bez souborů jen pro fork (`FORK.md`, `tests/servers/`, `tests/speed/`)
+- PR větve vždy od `upstream/master`, bez souborů jen pro fork (`FORK.md`, `build/`, `tests/servers/`, `tests/speed/`)
 
 ## Releasy
 
@@ -28,6 +28,7 @@ do projektů, které ho používají (pustejov, eshopvotim, Butiko).
 |---|---|---|
 | testovací FTP/SFTP servery v Dockeru; `.gitattributes` drží `*.conf` s LF (s `core.autocrlf=true` vsftpd na CRLF končí `bad bool value`) | `tests/servers/` | jen ve forku |
 | měření rychlosti deploye na skutečných hostingech: `speed.sh` (WSL, sestaví phar) a `speed.ps1` (Windows) spouští `run.php`, varianty `ftp`, `ftps-curl`, `ftps-ext`, sady malých, velkých a smíšených souborů, scénáře od čistého deploye po smazání, výsledky do `results.csv` | `tests/speed/` | jen ve forku |
+| záloha projektu do `/mnt/d/projekty-archiv/ftp-deployment-RRRRMMDD.tar.gz` (stejný skript jako v ostatních projektech, bez `vendor`, `tests/tmp`, `tests/output`, `tests/servers/data` a pharů) | `build/backup-project.sh` | jen ve forku |
 | build pharu přes [Box](https://github.com/box-project/box) (`box` a `composer` v PATH): `./build-phar.sh [out.phar]` | `box.json`, `build-phar.sh`, `.gitignore` | upstream build skript nemá (`AGENTS.md` odkazuje na neexistující `create-phar/`) |
 | release s pharem: tag `v*` → testy, `build-phar.sh`, GitHub Release s `deployment.phar`; ruční spuštění jen uloží phar jako artefakt | `.github/workflows/release.yml` | jen ve forku |
 | volba `followRedirects` (výchozí `true`) pro `http(s)://` joby; při `false` je přesměrování chybou | `src/Deployment/Helpers.php`, `src/Deployment/JobRunner.php`, `src/Deployment/Deployer.php`, `src/Deployment/CliRunner.php`, `readme.md`, `deployment.sample.ini` | trvalá odchylka: PR [#187](https://github.com/dg/ftp-deployment/pull/187) upstream zavřel, místo volby doporučuje `local: curl --fail --max-redirs 0 …`; ve forku ponecháno |
