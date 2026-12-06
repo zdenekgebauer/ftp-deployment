@@ -34,7 +34,8 @@ for dropOn in "$@"; do
 		result="INCONCLUSIVE: no connection to reset"
 	elif [ "$status" -ne 0 ]; then
 		result="FAILED: exit code $status"
-	elif grep -q -E 'Warning|Fatal' ftps-drop.log; then
+	# the deployment's own warning about libcurl without connection reuse is not a PHP one
+	elif grep -v 'Warning: libcurl' ftps-drop.log | grep -q -E 'Warning|Fatal'; then
 		result="FAILED: PHP warning or fatal error"
 	elif [ "$uploaded" -ne "$files" ]; then
 		result="FAILED: $uploaded of $files files on the server"
