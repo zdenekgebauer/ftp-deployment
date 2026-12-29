@@ -16,7 +16,7 @@ class CurlServer extends BaseServer
 {
 	private const Timeout = 90;
 
-	/** @var ?\Closure(): void  called once if a command after connect() opened a new connection instead of reusing it */
+	/** @var ?\Closure(): void  called when libcurl opens a new connection for every request */
 	public ?\Closure $onConnectionNotReused = null;
 
 	private ?\CurlHandle $connection = null;
@@ -32,8 +32,6 @@ class CurlServer extends BaseServer
 
 	/** @var ?array{string, string} rename that failed, so its outcome is unknown */
 	private ?array $pendingRename = null;
-	private bool $reuseChecked = false;
-	private int $requests = 0;
 
 
 	/**
@@ -70,7 +68,6 @@ class CurlServer extends BaseServer
 	public function connect(): void
 	{
 		$this->connection = curl_init();
-		$this->requests = 0;
 		// in one request, the next one may get a new connection in the login directory
 		$commands = isset($this->url['path']) ? ['CWD ' . $this->url['path'], 'PWD'] : ['PWD'];
 		$this->command(...$commands);
@@ -78,6 +75,15 @@ class CurlServer extends BaseServer
 			throw new ServerException('Unable to detect the current directory.');
 		}
 		$this->dir = rtrim(str_replace('""', '"', $m[1]), '/');
+
+		if ($notify = $this->onConnectionNotReused) {
+			$this->onConnectionNotReused = null; // a reconnect does not ask again
+			// some libcurl builds do not reuse FTPS connections, every request then pays for TLS and login
+			$this->command('PWD');
+			if (curl_getinfo($this->connection, CURLINFO_NUM_CONNECTS) > 0) {
+				$notify();
+			}
+		}
 	}
 
 
@@ -176,7 +182,7 @@ class CurlServer extends BaseServer
 			return;
 		}
 		$this->pendingRename = [$old, $new];
-		// one request instead of three: without connection reuse each one costs a TLS handshake and login
+		// in one request, each may cost a TLS handshake and login
 		$this->command("*DELE $new", "RNFR $old", "RNTO $new");
 		$this->pendingRename = null;
 	}
@@ -212,7 +218,7 @@ class CurlServer extends BaseServer
 		$permissions = $this->dirPermissions;
 		$created = array_filter($paths, fn(int $i) => str_starts_with($replies[$i], '257 '), ARRAY_FILTER_USE_KEY);
 		if ($permissions && $created) {
-			$this->command(...array_map(fn(string $path) => $this->chmodCommand($path, $permissions), $created));
+			$this->command(...array_map(fn(string $path) => '*' . $this->chmodCommand($path, $permissions), $created));
 		}
 	}
 
@@ -304,23 +310,13 @@ class CurlServer extends BaseServer
 
 	private function isDir(string $dir): bool
 	{
-		try {
-			$this->command("CWD $dir");
-			return true;
-		} catch (ServerException) {
-			return false;
-		}
+		return $this->command("*CWD $dir")[0][0] === '2';
 	}
 
 
 	private function isFile(string $file): bool
 	{
-		try {
-			$this->command('TYPE I', "SIZE $file");
-			return true;
-		} catch (ServerException) {
-			return false;
-		}
+		return $this->command('TYPE I', "*SIZE $file")[1][0] === '2';
 	}
 
 
@@ -421,14 +417,6 @@ class CurlServer extends BaseServer
 			throw new ServerException($reply === null || $reply[0] < '4' || curl_errno($connection) === CURLE_OPERATION_TIMEDOUT
 				? curl_error($connection)
 				: substr($reply, 4));
-		}
-		// CURLINFO_NUM_CONNECTS counts the data connection of a transfer too, so only a command tells
-		if (!$this->reuseChecked && ++$this->requests >= 2 && !empty($options[CURLOPT_NOBODY])) {
-			$this->reuseChecked = true;
-			// some libcurl builds do not reuse FTPS connections, every request then pays for TLS and login
-			if (curl_getinfo($connection, CURLINFO_NUM_CONNECTS) > 0 && $this->onConnectionNotReused) {
-				($this->onConnectionNotReused)();
-			}
 		}
 		return is_string($result) ? $result : '';
 	}

@@ -14,7 +14,10 @@ namespace Deployment;
  */
 class FtpServer extends BaseServer
 {
-	// nanoseconds between progress callbacks, which also check for Ctrl+C; ftp_nb_continue() sends only 4 KB a call
+	/** seconds without any progress after which an upload fails */
+	private const Timeout = 90;
+
+	/** nanoseconds between the progress callbacks, which also check for Ctrl+C */
 	private const ProgressInterval = 100_000_000;
 
 	/** @var resource|null */
@@ -103,44 +106,31 @@ class FtpServer extends BaseServer
 	 */
 	public function writeFile(string $local, string $remote, ?callable $progress = null): void
 	{
-		$size = max(filesize($local), 1);
-		$handle = Safe::fopen($local, 'rb');
-		$started = false;
-		$reconnect = false;
-		$reconnects = 0;
-		try {
-			do {
-				if ($progress) {
-					$progress(min(ftell($handle) * 100 / $size, 100));
+		$this->withReconnect(function () use ($local, $remote, $progress) {
+			$size = max(filesize($local), 1);
+			$handle = Safe::fopen($local, 'rb');
+			try {
+				$ret = Safe::ftp_nb_fput($this->getConnection(), $remote, $handle, FTP_BINARY);
+				$next = $stalled = 0;
+				while ($ret === FTP_MOREDATA) {
+					if ($progress && hrtime(true) >= $next) {
+						$progress(min(ftell($handle) * 100 / $size, 100));
+						$next = hrtime(true) + self::ProgressInterval;
+					}
+					$position = ftell($handle);
+					$ret = @ftp_nb_continue($this->getConnection()); // @ a line busy for a second is only a warning
+					$stalled = ftell($handle) === $position ? $stalled + 1 : 0;
+					if ($ret === FTP_FAILED || $stalled > self::Timeout) {
+						throw new ServerException(str_replace('ftp_nb_continue(): ', '', error_get_last()['message'] ?? 'Upload failed.'));
+					}
 				}
-
-				try {
-					if ($reconnect) {
-						$this->connect();
-						$reconnect = false;
-					}
-					$ret = $started
-						? Safe::ftp_nb_continue($this->getConnection())
-						: Safe::ftp_nb_fput($this->getConnection(), $remote, $handle, FTP_BINARY);
-					$started = true;
-					$until = hrtime(true) + self::ProgressInterval;
-					while ($ret === FTP_MOREDATA && hrtime(true) < $until) {
-						$ret = Safe::ftp_nb_continue($this->getConnection());
-					}
-				} catch (ServerException $e) {
-					if ($this->url['scheme'] !== 'ftps' || ++$reconnects > 3) {
-						throw $e;
-					}
-					rewind($handle);
-					$started = false;
-					$reconnect = true;
-					$ret = FTP_MOREDATA;
-					continue;
-				}
-			} while ($ret === FTP_MOREDATA);
-		} finally {
-			fclose($handle);
-		}
+			} catch (\Throwable $e) {
+				$this->abortUpload($handle);
+				throw $e;
+			} finally {
+				fclose($handle);
+			}
+		});
 
 		if ($this->filePermissions) {
 			$this->chmod($remote, $this->filePermissions);
@@ -148,6 +138,24 @@ class FtpServer extends BaseServer
 		if ($progress) {
 			$progress(100);
 		}
+	}
+
+
+	/**
+	 * Ends an unfinished upload; closing a connection with one over TLS makes PHP crash.
+	 * @param  resource  $handle
+	 */
+	private function abortUpload($handle): void
+	{
+		$conn = $this->getConnection();
+		@ftp_set_option($conn, FTP_TIMEOUT_SEC, 1); // @ the connection may be lost
+		fseek($handle, 0, SEEK_END); // there is nothing more to send
+		for ($i = 0; $i < 5; $i++) { // a busy line is waited for a second
+			if (@ftp_nb_continue($conn) !== FTP_MOREDATA) { // @ the upload may have already failed
+				return;
+			}
+		}
+		@ftp_nb_fput($conn, "\n", $handle, FTP_ASCII); // @ an invalid name makes PHP drop the previous upload
 	}
 
 
@@ -161,7 +169,8 @@ class FtpServer extends BaseServer
 		try {
 			Safe::ftp_delete($conn, $file);
 		} catch (ServerException $e) {
-			if (Safe::ftp_size($conn, $file) !== -1) {
+			// the size is -1 also when the connection is lost, but then there is no reply to NOOP either
+			if (Safe::ftp_size($conn, $file) !== -1 || !Safe::ftp_raw($conn, 'NOOP')) {
 				throw $e;
 			}
 		}
@@ -179,7 +188,11 @@ class FtpServer extends BaseServer
 			$this->pendingRename = null;
 			return;
 		}
-		$this->removeFile($new);
+		try {
+			Safe::ftp_delete($this->getConnection(), $new);
+		} catch (ServerException) {
+			// it may not exist; when the refusal matters, the rename fails too
+		}
 		$this->pendingRename = [$old, $new];
 		Safe::ftp_rename($this->getConnection(), $old, $new); // TODO: zachovat permissions
 		$this->pendingRename = null;
@@ -357,9 +370,6 @@ class FtpServer extends BaseServer
 
 	/**
 	 * Closes the connection, ignoring errors of one the server has already dropped.
-	 * Closing explicitly matters: a connection passed to an ftp_*() call whose warning Safe turned into
-	 * an exception is never freed, and freeing a dropped FTPS connection later warns 'SSL_shutdown failed',
-	 * which the CLI error handler turns into a fatal error.
 	 */
 	private function disconnect(): void
 	{
@@ -380,9 +390,6 @@ class FtpServer extends BaseServer
 	}
 
 
-	/**
-	 * @return resource
-	 */
 	private function getConnection(): mixed
 	{
 		return $this->connection ?? throw new ServerException('Not connected. Call connect() first.');

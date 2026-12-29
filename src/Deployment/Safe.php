@@ -11,7 +11,6 @@ namespace Deployment;
 
 /**
  * PHP functions rewritten to throw exceptions instead of returning false.
- *
  * @method static void copy(string $source, string $dest)
  * @method static \Directory dir(string $directory)
  * @method static resource fopen(string $filename, string $mode, bool $use_include_path = false)
@@ -30,6 +29,7 @@ namespace Deployment;
  * @method static list<string> ftp_nlist(resource $ftp_stream, string $directory)
  * @method static void ftp_pasv(resource $ftp_stream, bool $pasv)
  * @method static string ftp_pwd(resource $ftp_stream)
+ * @method static ?list<string> ftp_raw(resource $ftp_stream, string $command)
  * @method static void ftp_rename(resource $ftp_stream, string $oldname, string $newname)
  * @method static void ftp_rmdir(resource $ftp_stream, string $directory)
  * @method static void ftp_set_option(resource $ftp_stream, int $option, mixed $value)
