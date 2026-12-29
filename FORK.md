@@ -19,7 +19,7 @@ do projektů, které ho používají (pustejov, eshopvotim, Butiko).
 
 | tag | základ | obsah |
 |---|---|---|
-| `v3.9.0-zg.2` | upstream v3.9.0 | varování o chybějícím reuse FTPS spojení kontroluje jen příkaz (`zg.1` varovalo i s libcurl 8.23.0, když stahovalo `.htdeployment`) |
+| `v3.9.1-zg.1` | upstream v3.9.1 | fork přenesený na v3.9.1 (upstream převzal #197, #198, #199), včetně opravy falešného varování o reuse FTPS spojení ze `zg.1`; `v3.9.0-zg.2` nevyšla |
 | `v3.9.0-zg.1` | upstream v3.9.0 | fork přenesený na v3.9.0 (upstream převzal #186, #188, #193, #194); `FtpServer` bez brzdy uploadu, s přesným progressem a `removeFile()` přes `SIZE` (#197); varování, když libcurl FTPS spojení znovu nepoužije (#198); `CurlServer` s méně requesty na soubor (#199). Ověřeno na projektech |
 | `v3.8.1-zg.1` | upstream v3.8.1 | fork přenesený na přepsanou historii upstreamu; FTPS po výpadku spojení: zavření starého spojení (dřív fatal `SSL_shutdown failed`) a bezpečné opakování přejmenování; `finally[]` při zámku `.running` přeskočeno. Ověřeno full deployem pustejov na Wedos přes `ftps://` (2006 souborů, výpadek spojení zhruba každých 100–300 souborů) |
 | `v3.7.0-zg.1`–`zg.3` | upstream v3.7.0 (před force-pushem) | build a release pharu, fallback `mkdir`/`chmod` přes shell, `finally[]`, `followRedirects`; tagy leží na staré historii, z `master` nejsou dosažitelné |
